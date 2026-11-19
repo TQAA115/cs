@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const view = document.querySelector("#game-view");
 const intro = document.querySelector("#intro");
@@ -38,11 +39,6 @@ floor.rotation.x = -Math.PI / 2;
 floor.position.y = -0.02;
 floor.receiveShadow = true;
 scene.add(floor);
-const grid = new THREE.GridHelper(48, 32, "#6d9585", "#88a99a");
-grid.position.y = 0.005;
-grid.material.transparent = true;
-grid.material.opacity = 0.28;
-scene.add(grid);
 
 const wallMaterial = new THREE.MeshStandardMaterial({ color: "#d2ddd2", roughness: 0.83 });
 const trimMaterial = new THREE.MeshStandardMaterial({ color: "#344b43", roughness: 0.62, metalness: 0.25 });
@@ -55,6 +51,70 @@ function addBox(width, height, depth, x, y, z, material) {
   scene.add(mesh);
   return mesh;
 }
+
+const cityLoader = new GLTFLoader();
+const cityModels = new Map();
+const cityModelPath = "./assets/kenney_city-kit-roads/Models/GLB%20format/";
+
+function loadCityModel(name) {
+  if (!cityModels.has(name)) {
+    cityModels.set(name, cityLoader.loadAsync(`${cityModelPath}${name}.glb`).then(({ scene: model }) => {
+      model.traverse((part) => {
+        if (!part.isMesh) return;
+        part.castShadow = true;
+        part.receiveShadow = true;
+      });
+      return model;
+    }));
+  }
+  return cityModels.get(name).then((model) => model.clone(true));
+}
+
+async function placeCityModel(name, x, z, scale, rotation = 0) {
+  const model = await loadCityModel(name);
+  model.position.set(x, 0, z);
+  model.scale.setScalar(scale);
+  model.rotation.y = rotation;
+  scene.add(model);
+}
+
+function buildCityKitScene() {
+  const placements = [];
+  const tileSize = 8;
+  placements.push(placeCityModel("road-crossroad", 0, 0, tileSize));
+  for (const offset of [-16, -8, 8, 16]) {
+    if (offset !== -8) placements.push(placeCityModel("road-straight", 0, offset, tileSize));
+    placements.push(placeCityModel("road-straight", offset, 0, tileSize, Math.PI / 2));
+  }
+  placements.push(placeCityModel("road-crossing", 0, -8, tileSize));
+
+  for (const [x, z, rotation] of [
+    [-5.2, -5.2, 0], [5.2, -5.2, Math.PI / 2],
+    [-5.2, 5.2, -Math.PI / 2], [5.2, 5.2, Math.PI],
+  ]) {
+    placements.push(placeCityModel("traffic-light", x, z, 2.2, rotation));
+  }
+
+  for (const [x, z, rotation] of [
+    [-4.6, -4.6, 0], [4.6, -4.6, Math.PI / 2],
+    [-4.6, 4.6, -Math.PI / 2], [4.6, 4.6, Math.PI],
+  ]) {
+    placements.push(placeCityModel("construction-cone", x, z, 1.5, rotation));
+  }
+
+  for (const [x, z, rotation] of [
+    [-13, -13, 0], [13, -13, Math.PI / 2],
+    [-13, 13, -Math.PI / 2], [13, 13, Math.PI],
+  ]) {
+    placements.push(placeCityModel("light-square", x, z, 2.6, rotation));
+  }
+
+  return Promise.all(placements.map((placement) => placement.catch((error) => {
+    console.warn("Unable to load city kit model:", error);
+  })));
+}
+
+buildCityKitScene();
 
 for (const z of [-19, 19]) {
   addBox(42, 5, 0.7, 0, 2.5, z, wallMaterial);
