@@ -9,14 +9,14 @@ const timerLabel = document.querySelector("#timer");
 const progress = document.querySelector("#progress");
 const toast = document.querySelector("#toast");
 const hitMarker = document.querySelector("#hit-marker");
-const TARGET_SCORE = 12;
+const TARGET_SCORE = 13;
 const ACTIVE_TARGETS = 6;
 const ROUND_SECONDS = 75;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#cbdacf");
-scene.fog = new THREE.Fog("#cbdacf", 24, 58);
+scene.fog = new THREE.Fog("#cbdacf", 45, 95);
 
-const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 90);
+const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 140);
 camera.position.set(0, 1.7, 9);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.7));
@@ -34,7 +34,7 @@ sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 scene.add(sun);
 
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(48, 48), new THREE.MeshStandardMaterial({ color: "#a9c1b2", roughness: 0.94 }));
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), new THREE.MeshStandardMaterial({ color: "#a9c1b2", roughness: 0.94 }));
 floor.rotation.x = -Math.PI / 2;
 floor.position.y = -0.02;
 floor.receiveShadow = true;
@@ -43,18 +43,26 @@ scene.add(floor);
 const wallMaterial = new THREE.MeshStandardMaterial({ color: "#d2ddd2", roughness: 0.83 });
 const trimMaterial = new THREE.MeshStandardMaterial({ color: "#344b43", roughness: 0.62, metalness: 0.25 });
 const coralMaterial = new THREE.MeshStandardMaterial({ color: "#e55b45", roughness: 0.5, emissive: "#57170f", emissiveIntensity: 0.28 });
+const boxColliders = [];
 function addBox(width, height, depth, x, y, z, material) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
   mesh.position.set(x, y, z);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   scene.add(mesh);
+  boxColliders.push({
+    minX: x - width / 2,
+    maxX: x + width / 2,
+    minZ: z - depth / 2,
+    maxZ: z + depth / 2,
+  });
   return mesh;
 }
 
 const cityLoader = new GLTFLoader();
 const cityModels = new Map();
 const cityModelPath = "./assets/kenney_city-kit-roads/Models/GLB%20format/";
+const trafficLights = [];
 
 function loadCityModel(name) {
   if (!cityModels.has(name)) {
@@ -75,36 +83,68 @@ async function placeCityModel(name, x, z, scale, rotation = 0) {
   model.position.set(x, 0, z);
   model.scale.setScalar(scale);
   model.rotation.y = rotation;
+  if (name === "traffic-light") {
+    const bulbGeometry = new THREE.SphereGeometry(.026, 10, 8);
+    const bulbSpecs = [
+      { color: "#ff2b20", emissive: "#ff1208", y: .445 },
+      { color: "#ffd84a", emissive: "#ffb000", y: .355 },
+      { color: "#42ef72", emissive: "#19dc4d", y: .265 },
+    ];
+    const bulbs = [];
+    for (const bulbSpec of bulbSpecs) {
+      const material = new THREE.MeshStandardMaterial({
+        color: "#2b302d",
+        emissive: "#000000",
+        emissiveIntensity: 0,
+        roughness: .35,
+      });
+      const bulb = new THREE.Mesh(bulbGeometry, material);
+      bulb.position.set(-0.014, bulbSpec.y, .046);
+      bulb.scale.set(1.15, 1, .25);
+      bulb.userData.activeColor = bulbSpec.color;
+      bulb.userData.activeEmissive = bulbSpec.emissive;
+      model.add(bulb);
+      bulbs.push(bulb);
+    }
+    trafficLights.push(bulbs);
+  }
   scene.add(model);
 }
 
 function buildCityKitScene() {
   const placements = [];
-  const tileSize = 8;
+  const tileSize = 9;
+  const roadSpacing = 9;
   placements.push(placeCityModel("road-crossroad", 0, 0, tileSize));
-  for (const offset of [-16, -8, 8, 16]) {
-    if (offset !== -8) placements.push(placeCityModel("road-straight", 0, offset, tileSize));
+  for (const offset of [-18, -9, 9, 18]) {
+    if (offset !== -9) placements.push(placeCityModel("road-straight", 0, offset, tileSize));
     placements.push(placeCityModel("road-straight", offset, 0, tileSize, Math.PI / 2));
   }
-  placements.push(placeCityModel("road-crossing", 0, -8, tileSize));
+  placements.push(placeCityModel("road-crossing", 0, -roadSpacing, tileSize));
+
+  for (const [x, z, rotation] of [
+    [-5.85, -5.85, 0], [5.85, -5.85, Math.PI / 2],
+    [-5.85, 5.85, -Math.PI / 2], [5.85, 5.85, Math.PI],
+  ]) {
+    placements.push(placeCityModel("traffic-light", x, z, 17.5, rotation));
+    boxColliders.push({
+      minX: x - 0.9,
+      maxX: x + 0.9,
+      minZ: z - 0.9,
+      maxZ: z + 0.9,
+    });
+  }
 
   for (const [x, z, rotation] of [
     [-5.2, -5.2, 0], [5.2, -5.2, Math.PI / 2],
     [-5.2, 5.2, -Math.PI / 2], [5.2, 5.2, Math.PI],
   ]) {
-    placements.push(placeCityModel("traffic-light", x, z, 2.2, rotation));
-  }
-
-  for (const [x, z, rotation] of [
-    [-4.6, -4.6, 0], [4.6, -4.6, Math.PI / 2],
-    [-4.6, 4.6, -Math.PI / 2], [4.6, 4.6, Math.PI],
-  ]) {
     placements.push(placeCityModel("construction-cone", x, z, 1.5, rotation));
   }
 
   for (const [x, z, rotation] of [
-    [-13, -13, 0], [13, -13, Math.PI / 2],
-    [-13, 13, -Math.PI / 2], [13, 13, Math.PI],
+    [-14.6, -14.6, 0], [14.6, -14.6, Math.PI / 2],
+    [-14.6, 14.6, -Math.PI / 2], [14.6, 14.6, Math.PI],
   ]) {
     placements.push(placeCityModel("light-square", x, z, 2.6, rotation));
   }
@@ -116,13 +156,13 @@ function buildCityKitScene() {
 
 buildCityKitScene();
 
-for (const z of [-19, 19]) {
-  addBox(42, 5, 0.7, 0, 2.5, z, wallMaterial);
-  addBox(42, 0.24, 0.9, 0, 5.12, z, coralMaterial);
+for (const z of [-49.5, 49.5]) {
+  addBox(100, 5, 0.7, 0, 2.5, z, wallMaterial);
+  addBox(100, 0.24, 0.9, 0, 5.12, z, coralMaterial);
 }
-for (const x of [-21, 21]) {
-  addBox(0.7, 5, 38, x, 2.5, 0, wallMaterial);
-  addBox(0.9, 0.24, 38, x, 5.12, 0, coralMaterial);
+for (const x of [-49.5, 49.5]) {
+  addBox(0.7, 5, 99, x, 2.5, 0, wallMaterial);
+  addBox(0.9, 0.24, 99, x, 5.12, 0, coralMaterial);
 }
 for (const [x, z, scale] of [[-8, -5, 1], [7, -7, 1.1], [-10, 7, .85], [10, 8, .9], [0, -13, 1]]) {
   addBox(2.4 * scale, 1.7 * scale, 1.8 * scale, x, .85 * scale, z, trimMaterial);
@@ -141,28 +181,42 @@ for (let index = 0; index < 8; index += 1) {
 }
 
 const targets = [];
-const targetGeometry = new THREE.IcosahedronGeometry(.48, 1);
-const targetBody = new THREE.MeshStandardMaterial({ color: "#e55b45", roughness: .34, metalness: .2, flatShading: true, emissive: "#40140d", emissiveIntensity: .34 });
+const birdBodyMaterial = new THREE.MeshStandardMaterial({ color: "#e6ede8", roughness: .72 });
+const birdWingMaterial = new THREE.MeshStandardMaterial({ color: "#7c9b91", roughness: .68, side: THREE.DoubleSide });
+const birdDarkMaterial = new THREE.MeshStandardMaterial({ color: "#344b43", roughness: .55 });
+const birdBeakMaterial = new THREE.MeshStandardMaterial({ color: "#d7a94b", roughness: .5 });
 const targetCore = new THREE.MeshStandardMaterial({ color: "#b7fff0", emissive: "#44dfc1", emissiveIntensity: 2.3, roughness: .25 });
-const ringMaterial = new THREE.MeshStandardMaterial({ color: "#243b34", metalness: .7, roughness: .3 });
 
 function spawnTarget() {
   const group = new THREE.Group();
-  const body = new THREE.Mesh(targetGeometry, targetBody);
+  const body = new THREE.Mesh(new THREE.SphereGeometry(.55, 16, 10), birdBodyMaterial);
+  body.scale.set(1, .72, 1.25);
   body.castShadow = true;
   group.add(body);
-  const core = new THREE.Mesh(new THREE.SphereGeometry(.18, 12, 10), targetCore);
-  core.position.z = .39;
-  group.add(core);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(.72, .055, 8, 28), ringMaterial);
-  ring.rotation.x = Math.PI / 2;
-  group.add(ring);
-  const finGeometry = new THREE.BoxGeometry(.2, .14, .52);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(.28, 12, 8), birdBodyMaterial);
+  head.position.z = .58;
+  head.castShadow = true;
+  group.add(head);
+
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(.09, .32, 8), birdBeakMaterial);
+  beak.position.z = .88;
+  beak.rotation.x = Math.PI / 2;
+  beak.castShadow = true;
+  group.add(beak);
+
+  const eyeGeometry = new THREE.SphereGeometry(.035, 8, 6);
   for (const side of [-1, 1]) {
-    const fin = new THREE.Mesh(finGeometry, ringMaterial);
-    fin.position.x = side * .68;
-    fin.rotation.z = side * -.18;
-    group.add(fin);
+    const eye = new THREE.Mesh(eyeGeometry, birdDarkMaterial);
+    eye.position.set(side * .16, .12, .78);
+    group.add(eye);
+
+    const wing = new THREE.Mesh(new THREE.SphereGeometry(.58, 12, 8), birdWingMaterial);
+    wing.scale.set(.35, .1, 1);
+    wing.position.set(side * .68, .12, 0);
+    wing.rotation.z = side * -.12;
+    wing.castShadow = true;
+    group.add(wing);
   }
   const position = getTargetPosition();
   group.position.copy(position);
@@ -174,7 +228,7 @@ function spawnTarget() {
 
 function getTargetPosition() {
   const angle = Math.random() * Math.PI * 2;
-  const radius = 5 + Math.random() * 9;
+  const radius = 8 + Math.random() * 38;
   return new THREE.Vector3(Math.cos(angle) * radius, 1.7 + Math.random() * 3.6, Math.sin(angle) * radius - 1);
 }
 
@@ -187,7 +241,7 @@ function resetTargets() {
 resetTargets();
 
 const raycaster = new THREE.Raycaster();
-raycaster.far = 36;
+raycaster.far = 100;
 const center = new THREE.Vector2(0, 0);
 const keys = new Set();
 const clock = new THREE.Clock();
@@ -246,7 +300,7 @@ function startRound() {
   intro.classList.add("hidden");
   running = true;
   if (document.pointerLockElement !== renderer.domElement) requestAimLock();
-  showToast("CLICK TO FIRE · CLEAR 12 DRONES");
+  showToast("CLICK TO FIRE · CLEAR 13 BIRDS");
 }
 
 function shoot() {
@@ -316,7 +370,31 @@ function resize() {
   renderer.setSize(width, height, false);
 }
 
+function canOccupy(x, z) {
+  const playerRadius = 0.45;
+  return !boxColliders.some((box) =>
+    x + playerRadius > box.minX &&
+    x - playerRadius < box.maxX &&
+    z + playerRadius > box.minZ &&
+    z - playerRadius < box.maxZ
+  );
+}
+
+function updateTrafficLights() {
+  const phase = (performance.now() / 1000) % 9;
+  const activeIndex = phase < 3 ? 0 : phase < 6 ? 2 : 1;
+  for (const bulbs of trafficLights) {
+    bulbs.forEach((bulb, index) => {
+      const active = index === activeIndex;
+      bulb.material.color.set(active ? bulb.userData.activeColor : "#202522");
+      bulb.material.emissive.set(active ? bulb.userData.activeEmissive : "#000000");
+      bulb.material.emissiveIntensity = active ? 3.5 : 0;
+    });
+  }
+}
+
 function update(delta) {
+  updateTrafficLights();
   shotCooldown = Math.max(0, shotCooldown - delta);
   if (running) {
     timeLeft -= delta;
@@ -325,9 +403,10 @@ function update(delta) {
     const movement = new THREE.Vector3(Number(keys.has("KeyD")) - Number(keys.has("KeyA")), 0, Number(keys.has("KeyS")) - Number(keys.has("KeyW")));
     if (movement.lengthSq() > 0) {
       movement.normalize().multiplyScalar(7.5 * delta).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-      camera.position.add(movement);
-      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -18, 18);
-      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -18, 18);
+      const nextX = THREE.MathUtils.clamp(camera.position.x + movement.x, -48, 48);
+      if (canOccupy(nextX, camera.position.z)) camera.position.x = nextX;
+      const nextZ = THREE.MathUtils.clamp(camera.position.z + movement.z, -48, 48);
+      if (canOccupy(camera.position.x, nextZ)) camera.position.z = nextZ;
     }
     camera.position.y = 1.7;
   }
